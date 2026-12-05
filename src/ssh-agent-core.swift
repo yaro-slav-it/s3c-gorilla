@@ -49,7 +49,9 @@ var onActivity: () -> Void = {}
 func pubBlob(for entry: KeyEntry) -> Data? {
     let path = "\(pubDir)/\(entry.name).pub"
     guard let content = try? String(contentsOfFile: path, encoding: .utf8) else { return nil }
-    let parts = content.split(separator: " ", maxSplits: 2)
+    // Split on any whitespace: a comment-less line ("<type> <base64>\n") would otherwise leave
+    // the newline glued to the base64, which then fails to decode and the key vanishes.
+    let parts = content.split(whereSeparator: \.isWhitespace)
     guard parts.count >= 2 else { return nil }
     return Data(base64Encoded: String(parts[1]))
 }

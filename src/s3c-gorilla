@@ -75,7 +75,7 @@ cmd_status() {
 # _check_bin <name> <path> — chip-only binaries missing in password mode are a note, not a fail.
 _check_bin() {
     if [[ -x "$2" ]]; then ok "$1 → $2"; return 0; fi
-    if [[ "$1" == "touchid-gorilla" || "$1" == "s3c-ssh-agent" ]] && ! have_chip; then
+    if [[ "$1" == "touchid-gorilla" ]] && ! have_chip; then
         note "$1 (chip mode only — not installed)"; return 0
     fi
     failln "$1 missing: $2"; return 1
@@ -110,9 +110,10 @@ cmd_wipe() {
     if [[ -d "$SESSION_DIR" ]]; then shopt -s nullglob; local f; for f in "$SESSION_DIR"/*; do _drop "$f"; done; fi
     if have_chip; then
         "$GORILLA_TOUCHID" wrap-clear 2>/dev/null || true
-        launchctl kickstart -k "gui/$UID/com.slav-it.s3c-ssh-agent" 2>/dev/null || true
     fi
-    echo "wiped: $nproc session agent(s) terminated; sessions cleared$( have_chip && echo '; chip blobs zeroed; ssh-agent restarted' )."
+    # The always-on app agent runs on both Mac types — restarting it drops every warm SSH key.
+    launchctl kickstart -k "gui/$UID/com.slav-it.s3c-ssh-agent" 2>/dev/null || true
+    echo "wiped: $nproc session agent(s) terminated; sessions cleared$( have_chip && echo '; chip blobs zeroed' ); ssh-agent restarted."
 }
 
 cmd_lock() {

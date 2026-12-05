@@ -96,6 +96,31 @@ _blob_fresh() {
     (( mtime >= boot )) && (( now - mtime < ttl ))         # post-boot AND within the idle TTL
 }
 
+# ---- Vault freshness (chip mode): a changed kdbx drops every cached blob ----
+# The stamp holds the SHA-256 of the vault bytes the blobs were built from. Every KeePassXC
+# save re-encrypts the file, so any edit (app, CLI, iCloud sync from the other Mac) moves it.
+GORILLA_VAULT_STAMP="$GORILLA_BLOB_DIR/.vault-sha256"
+
+_vault_hash() { shasum -a 256 "$GORILLA_DB" 2>/dev/null | awk '{print $1}'; }
+
+# vault_fresh_or_bust — call before trusting any blob. Vault moved → wrap-clear every blob
+# (env/otp/ssh + the fan-out sentinel), so the next read re-extracts from the vault.
+vault_fresh_or_bust() {
+    local cur
+    cur=$(_vault_hash)
+    if [[ -z "$cur" ]]; then
+        echo "s3c-gorilla: warning — can't read vault ($GORILLA_DB) to check for changes" >&2
+        return 0
+    fi
+    [[ "$(cat "$GORILLA_VAULT_STAMP" 2>/dev/null)" == "$cur" ]] && return 0
+    if compgen -G "$GORILLA_BLOB_DIR/*.blob" >/dev/null; then
+        "$GORILLA_TOUCHID" wrap-clear 2>/dev/null
+        echo "s3c-gorilla: vault changed — cached secrets dropped, re-reading" >&2
+    fi
+    mkdir -p "$GORILLA_BLOB_DIR" 2>/dev/null; chmod 700 "$GORILLA_BLOB_DIR" 2>/dev/null
+    printf '%s' "$cur" > "$GORILLA_VAULT_STAMP"; chmod 600 "$GORILLA_VAULT_STAMP" 2>/dev/null
+}
+
 # _safe_name <name> — true if the name round-trips as a blob filename component (no spaces,
 # slashes or control chars). Names that fail are skipped (a blob keyed on them wouldn't unwrap).
 _safe_name() { [[ "$1" =~ ^[A-Za-z0-9._@+-]+$ ]]; }

@@ -14,7 +14,7 @@
 GORILLA_CONFIG="$HOME/.config/s3c-gorilla/config"
 [[ -f "$GORILLA_CONFIG" ]] && source "$GORILLA_CONFIG"
 
-: "${GORILLA_DB:=$HOME/Library/Mobile Documents/com~apple~CloudDocs/gorilla_tunnel.dat.kdbx}"
+: "${GORILLA_DB:=$HOME/Library/Mobile Documents/com~apple~CloudDocs/KeePassDB.kdbx}"
 : "${GORILLA_OTP_GROUP:=2FA}"
 : "${GORILLA_TOUCHID:=/usr/local/bin/touchid-gorilla}"
 : "${GORILLA_BANNERS:=/usr/local/share/s3c-gorilla/banners.sh}"
@@ -234,6 +234,10 @@ if ! have_chip || $PARANOID; then
     run_password_mode "$1"
     exit $?
 fi
+
+# Vault edited since the blobs were built → drop them all before reading any.
+command -v fanout_wait >/dev/null 2>&1 && fanout_wait
+command -v vault_fresh_or_bust >/dev/null 2>&1 && vault_fresh_or_bust
 
 # No args: lazy-wrap-all + show all codes
 if [[ -z "$1" ]]; then

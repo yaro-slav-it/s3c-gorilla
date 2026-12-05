@@ -60,17 +60,80 @@ you. To do it by hand:
 
 ### 4. SSH config
 
-`~/.ssh/config`:
+Your `~/.ssh/config` lives **in the vault**, so both Macs get the same one.
+You write it once, then each Mac installs it with one command.
+
+**a) Write the config.** Copy this, change the hosts to yours:
+
 ```
+# --- specific hosts FIRST (SSH keeps the first value it finds) ---
+Host github.com
+    User git
+
+Host prod
+    HostName 203.0.113.10
+    User deploy
+
+# --- catch-all LAST ---
 Host *
-  IdentitiesOnly yes
-  HashKnownHosts yes
-  ServerAliveInterval 60
-  ServerAliveCountMax 3
+    User root
+    IdentityAgent SSH_AUTH_SOCK
+    HashKnownHosts yes
+    ServerAliveInterval 60
+    ServerAliveCountMax 3
 ```
 
-Remove any `AddKeysToAgent`, `UseKeychain`, or `IdentityFile` lines —
-the agent handles all of that now.
+Three rules:
+- `IdentityAgent SSH_AUTH_SOCK` — type it **literally**, not a path. It tells
+  SSH "use whatever agent this Mac set up": the Touch ID agent on a Touch ID
+  Mac, the password agent on the other. One config, both Macs.
+- `Host *` goes **at the bottom**. At the top, its `User root` wins over
+  everything below — `ssh github.com` would log in as root.
+- No `IdentityFile`, `AddKeysToAgent` or `UseKeychain` lines — your key is in
+  the vault, not on disk.
+
+**b) Put it in the vault** (first time only). Save the text above as
+`~/.ssh/config`, then:
+
+```bash
+DB="$HOME/Library/Mobile Documents/com~apple~CloudDocs/KeePassDB.kdbx"
+keepassxc-cli mkdir "$DB" SSH
+keepassxc-cli add "$DB" SSH/ssh-config
+keepassxc-cli attachment-import "$DB" SSH/ssh-config config ~/.ssh/config
+```
+
+(In the KeePassXC app it looks like: group **SSH** → entry **ssh-config** →
+Advanced → Attachments → one file named exactly **config**.)
+
+**c) Install it on each Mac:**
+
+```bash
+s3c-gorilla ssh-config install   # vault → ~/.ssh/config (old one backed up)
+```
+
+Then **open a new terminal tab** — the old tab still runs the old setup.
+
+**d) Test:**
+
+```bash
+ssh-add -l                       # your key should be listed
+ssh -G prod | grep '^user '      # which user SSH will use
+ssh prod                         # should connect without a password
+```
+
+**Changing it later:** `s3c-gorilla ssh-config edit` (edits the vault copy),
+then `s3c-gorilla ssh-config install` on **each** Mac.
+`s3c-gorilla ssh-config show` tells you if a Mac is out of date.
+
+**When it fails:**
+
+| You see | Fix |
+|---|---|
+| `Permission denied (publickey)` | `IdentityAgent` points at a fixed path — change it to `SSH_AUTH_SOCK`, install, new tab |
+| `ssh-add -l` → "Could not open a connection" | open a new tab, or run `s3c-gorilla doctor` |
+| `ssh-add -l` → "no identities" | the key isn't imported — re-run the installer's SSH step |
+| logs in as the wrong user | `Host *` is above your specific host — move it to the bottom |
+| "could not read SSH/ssh-config/config" | wrong master password, or the attachment isn't named `config` |
 
 ### 5. Add project .env files
 
@@ -96,7 +159,9 @@ when launched from a GUI app):
   whole deploy costs one fingerprint instead of dozens.
 - **No-chip Mac:** every call re-prompts, unless you turned on
   `GORILLA_SESSION_UNLOCK` — then a per-tab helper remembers the
-  password for that terminal tab.
+  password for that terminal tab. Apps like SourceTree get the same
+  unlock window as on a Touch ID Mac (just once / this app / until
+  lock / timer), with the master password instead of a fingerprint.
 
 ### 7. Auto-start KeePassXC
 

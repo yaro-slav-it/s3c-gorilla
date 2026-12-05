@@ -20,7 +20,7 @@
 GORILLA_CONFIG="$HOME/.config/s3c-gorilla/config"
 [[ -f "$GORILLA_CONFIG" ]] && source "$GORILLA_CONFIG"
 
-: "${GORILLA_DB:=$HOME/Library/Mobile Documents/com~apple~CloudDocs/gorilla_tunnel.dat.kdbx}"
+: "${GORILLA_DB:=$HOME/Library/Mobile Documents/com~apple~CloudDocs/KeePassDB.kdbx}"
 : "${GORILLA_ENV_GROUP:=ENV}"
 : "${GORILLA_SSH_GROUP:=SSH}"
 : "${GORILLA_TOUCHID:=/usr/local/bin/touchid-gorilla}"
@@ -199,6 +199,8 @@ get_env() {
     # If a sibling tool's fan-out is mid-flight, wait briefly so we read its blob instead of
     # racing past it into a redundant kdbx unlock (#19). No-op when nothing is fanning out.
     command -v fanout_wait >/dev/null 2>&1 && fanout_wait
+    # Vault edited since the blobs were built (KeePassXC app, iCloud) → drop them all first.
+    command -v vault_fresh_or_bust >/dev/null 2>&1 && vault_fresh_or_bust
 
     local blob_path="/tmp/s3c-gorilla/env-$key.blob"
     local env_data
@@ -255,7 +257,9 @@ _env_write() {
     _bust_env_blob "$proj"
 }
 
-_env_cleanup_tmp() { [[ -n "${ENV_TMP:-}" ]] && { trash "$ENV_TMP" 2>/dev/null || mv "$ENV_TMP" "$ENV_TMP.removed" 2>/dev/null; }; unset ENV_TMP MASTER_PW; }
+# ENV_TMP is a plaintext copy of the .env — delete it for good, never to the Trash (it would sit
+# there readable until the Trash is emptied).
+_env_cleanup_tmp() { [[ -n "${ENV_TMP:-}" ]] && rm -f "$ENV_TMP"; unset ENV_TMP MASTER_PW; }
 
 cmd_set() {
     local proj="$1" push=false; shift || true
@@ -336,16 +340,19 @@ if [[ "$1" == "--list" ]]; then
 fi
 
 if [[ "$1" == "--clear" ]]; then
+    # No-chip Mac: secrets are cached in this tab's session agent, not /tmp — flush that memory.
+    # The agent keeps the master password, so the next read re-extracts without a prompt.
+    if ! have_chip; then
+        if [[ -x "$GORILLA_SESSION_AGENT" ]] && "$GORILLA_SESSION_AGENT" flush "$(tty 2>/dev/null || echo no-tty)"; then
+            echo "Cleared this tab's cached secrets (password kept)"
+        else
+            echo "Nothing to clear — no unlocked session in this tab"
+        fi
+        exit 0
+    fi
     if [[ -n "$2" ]]; then
         clear_key=$(normalize_project_list "$2")
-        if have_chip; then
-            "$GORILLA_TOUCHID" wrap-clear "env-$clear_key"
-        else
-            # Password mode has no chip-wrapped blobs — just drop any /tmp file.
-            bp="/tmp/s3c-gorilla/env-$clear_key.blob"
-            [[ -e "$bp" ]] && { trash "$bp" 2>/dev/null || mv "$bp" "$bp.removed" 2>/dev/null; }
-            unset bp
-        fi
+        "$GORILLA_TOUCHID" wrap-clear "env-$clear_key"
         echo "Cleared env-$clear_key.blob"
         unset clear_key
     else

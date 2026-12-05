@@ -62,9 +62,38 @@ func runKeepassxc(_ kpxcArgs: [String]) -> Data? {
     return out
 }
 
-// extract-env: .env content is stable → cache per entry (B2).
+// MARK: - Vault freshness — a changed kdbx (KeePassXC app edit, iCloud sync) drops every cache
+
+var gVaultHash: Data? = nil   // SHA-256 of the kdbx bytes the caches were built from
+
+// Hash the vault file's bytes. Every KeePassXC save re-encrypts the file, so any edit moves it.
+func vaultFingerprint() -> Data? {
+    guard let d = try? Data(contentsOf: URL(fileURLWithPath: dbPath()), options: .alwaysMapped) else { return nil }
+    return Data(SHA256.hash(data: d))
+}
+
+// Drop env / ssh-key / otp caches; the held password stays, so the next read is silent.
+// The Locked variant expects the caller to already be inside stateQueue.
+func clearCachesLocked() { gEnvCache.removeAll(); gSshKeyCache.removeAll(); gOtpCfg.removeAll() }
+func flushCaches()       { stateQueue.sync { clearCachesLocked() } }
+
+// Call before serving anything cached. Compare + flush + re-stamp under one lock, so no
+// stale entry can slip in between the check and the flush.
+func ensureVaultFresh() {
+    guard let now = vaultFingerprint() else { dlog("vault freshness: can't read \(dbPath())"); return }
+    let changed: Bool = stateQueue.sync {
+        let moved = gVaultHash != nil && gVaultHash != now
+        if moved { clearCachesLocked() }
+        gVaultHash = now
+        return moved
+    }
+    if changed { dlog("vault changed — cached secrets dropped") }
+}
+
+// extract-env: .env content is stable → cache per entry until the vault changes (B2).
 func extractEnv(_ entry: String) -> Data? {
     touchActivity()
+    ensureVaultFresh()
     if let cached = cacheGet(entry) { return cached }
     guard let d = runKeepassxc(["attachment-export", dbPath(), entry, ".env", "--stdout", "-q"]),
           !d.isEmpty else { return nil }
@@ -138,6 +167,7 @@ func totpAt(_ cfg: OtpCfg, _ unixTime: TimeInterval) -> String? {
 // parser/impl degrades to the correct slow path and can never emit a wrong code.
 func extractOtp(_ entry: String) -> Data? {
     touchActivity()
+    ensureVaultFresh()
     if let cfg = otpCfgGet(entry), let code = totpNow(cfg) { return Data(code.utf8) }
     guard let kc = runKeepassxc(["show", "-t", dbPath(), entry, "-q"]) else { return nil }
     let kcCode = String(data: kc, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

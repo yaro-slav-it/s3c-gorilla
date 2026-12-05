@@ -1,5 +1,5 @@
 // ssh-agent-keys — the on-disk key registry, public-key blobs, the two protocol handlers
-// (REQUEST_IDENTITIES / SIGN_REQUEST) and the password-mode caches. Part of s3c-ssh-agent.
+// (REQUEST_IDENTITIES / SIGN_REQUEST) and shared config lookups. Part of s3c-ssh-agent.
 
 import Foundation
 import Security
@@ -33,7 +33,9 @@ func pubBlob(for entry: KeyEntry) -> Data? {
     let path = "\(pubDir)/\(entry.name).pub"
     guard let content = try? String(contentsOfFile: path, encoding: .utf8) else { return nil }
     // OpenSSH format: "<type> <base64blob> <comment>"
-    let parts = content.split(separator: " ", maxSplits: 2)
+    // Split on any whitespace: a comment-less line ("<type> <base64>\n") would otherwise leave
+    // the newline glued to the base64, which then fails to decode and the key vanishes.
+    let parts = content.split(whereSeparator: \.isWhitespace)
     guard parts.count >= 2 else { return nil }
     return Data(base64Encoded: String(parts[1]))
 }
@@ -122,18 +124,7 @@ func handleSignRequest(body: Data, peer: pid_t) -> Data {
     return framed(out)
 }
 
-// MARK: - Password mode (no Secure Enclave): hold the master password + extracted
-// keys in memory for the session TTL, prompting (osascript) at most once per TTL.
-// Used on machines with no Touch ID; reuses the same type-specific signers below.
-
-var gPwCache: [UInt8]? = nil   // zeroable byte buffer, not a session-long String (H6)
-var gCacheStamp = Date.distantPast
-var gKeyCache: [String: Data] = [:]
-
-// Zero + drop the cached master-password bytes.
-func clearPwCache() {
-    if gPwCache != nil { for i in 0..<gPwCache!.count { gPwCache![i] = 0 }; gPwCache = nil }
-}
+// MARK: - Config lookups (TTL / bool) shared by the agent
 
 func passwordTTL() -> Double {
     if let v = ProcessInfo.processInfo.environment["GORILLA_UNLOCK_TTL"], let d = Double(v), d > 0 { return d }
@@ -184,42 +175,4 @@ func blobTTL() -> Double {
         }
     }
     return 7200
-}
-
-func expireCachesIfStale() {
-    if Date().timeIntervalSince(gCacheStamp) > passwordTTL() {
-        clearPwCache()
-        for k in gKeyCache.keys { var v = gKeyCache[k]!; zeroOut(&v) }
-        gKeyCache.removeAll()
-    }
-}
-
-// Connections are served concurrently (DispatchQueue.global per client), so the
-// pw/key caches MUST be accessed under a serial queue — concurrent Dictionary
-// mutation crashes. (B7)
-let pwCacheQueue = DispatchQueue(label: "s3c-gorilla.pwcache")
-
-func passwordModeKeyBytes(entry: KeyEntry) -> Data? {
-    return pwCacheQueue.sync {
-    expireCachesIfStale()
-    if let cached = gKeyCache[entry.name] { gCacheStamp = Date(); return cached }   // refresh TTL on hit (B6)
-    if gPwCache == nil {
-        guard let pwStr = askMasterPassword() else { return nil }
-        gPwCache = Array(pwStr.utf8); gCacheStamp = Date()   // cache as zeroable bytes (H6)
-    }
-    // Transient String only for the kdbx call; the cache stays a zeroable buffer.
-    guard let pwBytes = gPwCache,
-          let raw = extractSSHFromKdbx(masterPw: String(decoding: pwBytes, as: UTF8.self),
-                                       keyName: entry.name) else {
-        clearPwCache()   // wrong/absent pw → clear so the next sign re-prompts
-        return nil
-    }
-    var payload = raw
-    if entry.keyType == "ssh-rsa" {
-        guard let der = convertOpenSSHRSAToPKCS1(raw) else { return nil }
-        payload = der
-    }
-    gKeyCache[entry.name] = payload; gCacheStamp = Date()
-    return payload
-    }
 }

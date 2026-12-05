@@ -17,6 +17,44 @@ chmod 700 "$AGENT_DIR" "$PUB_DIR"
 # Shared key-import loop (HR #16) — its own file to keep this step under the 250-line cap.
 source "$SETUP_DIR/import-ssh-keys.sh"
 
+# _install_ssh_launch_agent — the always-on s3c-ssh-agent at login, on BOTH Mac types: it is what
+# apps (SourceTree, Xcode…) talk to, since they never open a terminal tab. Chip mode unlocks with
+# Touch ID; password mode with the unlock window (once / this app / until lock / timer).
+_install_ssh_launch_agent() {
+ info "Installing s3c-ssh-agent LaunchAgent..."
+ mkdir -p "$HOME/Library/LaunchAgents"
+ cp -f "$LAUNCH_PLIST_SRC" "$LAUNCH_PLIST_DST"
+ launchctl bootout "gui/$UID/com.slav-it.s3c-ssh-agent" 2>/dev/null || true
+ # Keep launchctl's message: swallowing it is how an install "succeeds" with a dead agent.
+ local _bs_err
+ _bs_err=$(launchctl bootstrap "gui/$UID" "$LAUNCH_PLIST_DST" 2>&1) || true
+ # Force the freshly-installed binary to run NOW. `bootstrap` often "fails" because the label is
+ # still loaded from a prior login session — but the service exists, so `kickstart -k` restarts it
+ # with the new binary. This is what avoids the "log out and back in for the agent to update" wart.
+ launchctl kickstart -k "gui/$UID/com.slav-it.s3c-ssh-agent" >/dev/null 2>&1 || true
+
+ # VERIFY, don't assume: the service must be registered AND its socket must actually appear.
+ local _agent_ok=false _i
+ if launchctl print "gui/$UID/com.slav-it.s3c-ssh-agent" >/dev/null 2>&1; then
+ for _i in 1 2 3 4 5; do [[ -S "$AGENT_DIR/agent.sock" ]] && { _agent_ok=true; break; }; sleep 1; done
+ fi
+ if $_agent_ok; then
+ success "Agent registered and listening → $AGENT_DIR/agent.sock"
+ else
+ error "SSH agent did NOT come up — ssh and GUI apps will not authenticate."
+ [[ -n "$_bs_err" ]] && item "launchctl said: $_bs_err"
+ item "Fix by hand, then re-run this step:"
+ item "  launchctl bootstrap gui/\$UID $LAUNCH_PLIST_DST"
+ item "  launchctl kickstart -k gui/\$UID/com.slav-it.s3c-ssh-agent"
+ item "  tail -20 /tmp/s3c-ssh-agent.err.log"
+ fi
+ # Export SSH_AUTH_SOCK into launchd's environment so GUI apps launched
+ # from Dock / Finder / Spotlight (which don't read .zprofile) inherit it.
+ launchctl setenv SSH_AUTH_SOCK "$AGENT_DIR/agent.sock" 2>/dev/null || true
+ success "LaunchAgent installed: $LAUNCH_PLIST_DST"
+ item "SSH_AUTH_SOCK (shells + GUI apps) → $AGENT_DIR/agent.sock"
+}
+
 install_ssh_step() {
  # ---------- Pre-flight ----------
  info "Final setup step. Failure here will NOT break the other tools just installed."
@@ -79,39 +117,7 @@ EOF
  _import_ssh_keys "chip-wrap" || return 1
  fi
 
- # ---------- Install LaunchAgent (both modes) ----------
- info "Installing s3c-ssh-agent LaunchAgent..."
- mkdir -p "$HOME/Library/LaunchAgents"
- cp -f "$LAUNCH_PLIST_SRC" "$LAUNCH_PLIST_DST"
- launchctl bootout "gui/$UID/com.slav-it.s3c-ssh-agent" 2>/dev/null || true
- # Keep launchctl's message: swallowing it is how an install "succeeds" with a dead agent.
- local _bs_err
- _bs_err=$(launchctl bootstrap "gui/$UID" "$LAUNCH_PLIST_DST" 2>&1) || true
- # Force the freshly-installed binary to run NOW. `bootstrap` often "fails" because the label is
- # still loaded from a prior login session — but the service exists, so `kickstart -k` restarts it
- # with the new binary. This is what avoids the "log out and back in for the agent to update" wart.
- launchctl kickstart -k "gui/$UID/com.slav-it.s3c-ssh-agent" >/dev/null 2>&1 || true
-
- # VERIFY, don't assume: the service must be registered AND its socket must actually appear.
- local _agent_ok=false _i
- if launchctl print "gui/$UID/com.slav-it.s3c-ssh-agent" >/dev/null 2>&1; then
- for _i in 1 2 3 4 5; do [[ -S "$AGENT_DIR/agent.sock" ]] && { _agent_ok=true; break; }; sleep 1; done
- fi
- if $_agent_ok; then
- success "Agent registered and listening → $AGENT_DIR/agent.sock"
- else
- error "SSH agent did NOT come up — ssh and GUI apps will not authenticate."
- [[ -n "$_bs_err" ]] && item "launchctl said: $_bs_err"
- item "Fix by hand, then re-run this step:"
- item "  launchctl bootstrap gui/\$UID $LAUNCH_PLIST_DST"
- item "  launchctl kickstart -k gui/\$UID/com.slav-it.s3c-ssh-agent"
- item "  tail -20 /tmp/s3c-ssh-agent.err.log"
- fi
- # Export SSH_AUTH_SOCK into launchd's environment so GUI apps launched
- # from Dock / Finder / Spotlight (which don't read .zprofile) inherit it.
- launchctl setenv SSH_AUTH_SOCK "$AGENT_DIR/agent.sock" 2>/dev/null || true
- success "LaunchAgent installed: $LAUNCH_PLIST_DST"
- item "SSH_AUTH_SOCK (shells + GUI apps) → $AGENT_DIR/agent.sock"
+ _install_ssh_launch_agent
 
  # ---------- Smoke tests ----------
  info "Smoke test: verifying agent socket is responsive..."
@@ -166,15 +172,14 @@ install_ssh_password_mode() {
  _import_ssh_keys "password" || return 1
  # Verify the vault actually has a usable key — don't claim "SSH ready" on a dead vault.
  _verify_vault_ssh_keys || warn "SSH key check FAILED — 'ssh' will not authenticate until the vault has a real private key."
- # No LaunchAgent in password mode — ssh-gorilla.sh points SSH_AUTH_SOCK at the
- # per-tty s3c-session-agent socket and unlocks it on first `ssh` (one prompt/tab).
- item "SSH served by the per-tty session agent — first 'ssh' in a tab prompts once,"
- item "then env/otp/ssh share that unlock. (GUI SSH clients need chip mode.)"
- if [[ -x "$BIN_DIR/s3c-unlock-window" ]]; then
- item "That prompt is the unlock window: pick 'Just once', 'Until lock' or a timer."
- else
- warn "Unlock window missing — you'll get the plain text prompt with the config TTL."
- fi
+ # Terminal tabs: ssh-gorilla.sh points ssh at the per-tty session agent (one prompt per tab,
+ # shared with env/otp). Apps: the always-on agent below, which asks through the unlock window.
+ item "Terminal: the first 'ssh' in a tab prompts once, then env/otp/ssh share that unlock."
+ item "Apps (SourceTree, Xcode…): the first SSH use opens the unlock window —"
+ item "pick 'Just once', 'This app', 'Until lock' or a timer."
+ [[ -x "$BIN_DIR/s3c-unlock-window" ]] || warn "Unlock window missing — apps get a plain password dialog with no choices."
+ if [[ -x "$BIN_DIR/s3c-ssh-agent" ]]; then _install_ssh_launch_agent
+ else warn "s3c-ssh-agent not installed — apps like SourceTree can't use SSH (terminal ssh still works)."; fi
  return 0
 }
 

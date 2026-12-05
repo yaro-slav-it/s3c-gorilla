@@ -64,6 +64,9 @@ func makeSockaddr(_ path: String) -> sockaddr_un {
     var addr = sockaddr_un()
     addr.sun_family = sa_family_t(AF_UNIX)
     let bytes = Array(path.utf8) + [0]
+    // sun_path is 104 bytes incl. the NUL — a longer path would bind under a truncated name
+    // that no client can find. Fail loudly instead.
+    precondition(bytes.count <= 104, "socket path too long (\(bytes.count - 1) > 103): \(path)")
     withUnsafeMutablePointer(to: &addr.sun_path) { ptr in
         ptr.withMemoryRebound(to: UInt8.self, capacity: bytes.count) { bp in
             for (i, b) in bytes.enumerated() where i < 104 { bp[i] = b }

@@ -1,7 +1,7 @@
 # 02-install-targets.sh — prime sudo (+ keepalive) and create the share dir.
 section "[2/11] Install targets"
 info "CLIs → $BIN_DIR   (s3c-gorilla, env-gorilla, otp-gorilla, ssh-gorilla.sh)"
-info "Agents → $BIN_DIR   (s3c-session-agent, s3c-kdbx-parse, s3c-unlock-window; + touchid-gorilla & s3c-ssh-agent on Touch ID Macs)"
+info "Agents → $BIN_DIR   (s3c-session-agent, s3c-ssh-agent, s3c-kdbx-parse, s3c-unlock-window; + touchid-gorilla on Touch ID Macs)"
 info "Helpers → $SHARE_DIR   (banners, godfather, scan + keychain libs, app icon + unlock sounds)"
 info "Config → ~/.config/s3c-gorilla/config"
 info "Logs → ~/Library/Logs/s3c-gorilla/"

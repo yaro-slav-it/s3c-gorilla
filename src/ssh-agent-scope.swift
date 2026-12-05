@@ -1,12 +1,13 @@
 // ssh-agent-scope — the warm-key cache that stops the per-signature Touch ID spam: how long a
-// key stays unlocked (once / this app / until vault close / timer). Part of s3c-ssh-agent.
+// key stays unlocked (once / this app / until vault close / timer), for chip AND password mode.
+// Part of s3c-ssh-agent.
 
 import Foundation
 import Darwin
 
 // MARK: - Unlock scope cache (stop the per-sign Touch-ID spam)
 //
-// Chip-wrap normally fires Touch ID on EVERY signature (a deploy = dozens of taps). Here we keep
+// Without it, chip-wrap fires Touch ID (password mode: the password window) on EVERY signature (a deploy = dozens of taps). Here we keep
 // the unwrapped key warm in mlock-style zeroable memory for a user-chosen scope, so a burst of
 // signs costs one tap. Mirrors the gPushed cache's zero-on-clear discipline. Wiped on screen-lock,
 // logout, sleep/lid, and reboot (cleanup()). Default scope `session`; `once` = today's behavior.
@@ -76,24 +77,21 @@ func sshReapLocked() {
     }
 }
 
-// The warm-key gate for chip-wrap. Returns the key bytes, unwrapping (one Touch ID) only on a
-// miss. Held under the serial queue so a burst of concurrent signs waits on one prompt, then all
-// reuse the cache — never two prompts for one unlock.
-func chipKeyBytes(entry: KeyEntry, scope: String, peer: pid_t) -> Data? {
+// The warm-key gate for BOTH vault modes. Returns the key bytes, calling `fetch` (chip: one Touch
+// ID unwrap; password: the unlock window + a kdbx read) only on a miss. Held under the serial queue
+// so a burst of concurrent signs waits on one prompt, then all reuse the cache — never two prompts
+// for one unlock.
+func warmKeyBytes(entry: KeyEntry, scope: String, peer: pid_t, fetch: () -> Data?) -> Data? {
     return sshCacheQueue.sync {
         sshReapLocked()
-        let paranoid = askPwEachTime()
-        if scope != "once" && !paranoid, let c = gSSHCache[entry.name] {
+        if scope != "once" && !askPwEachTime(), let c = gSSHCache[entry.name] {
             let ownerOK = c.scope != "app" || (pidAlive(c.ownerPID) && resolveOwningApp(peer) == c.ownerPID)
             if c.expiry > Date() && ownerOK { return Data(c.bytes) }
         }
-        // Miss. Paranoid mode forces the password window (drop the blob so unwrap re-bootstraps);
-        // otherwise a Touch-ID unwrap of the existing blob.
-        if paranoid { try? FileManager.default.removeItem(atPath: "\(blobDir)/ssh-\(entry.name).blob") }
-        guard var kb = unwrapViaTouchID(name: "ssh-\(entry.name)", peer: peer) else { return nil }
+        guard var kb = fetch() else { return nil }
         let bytes = Array(kb); zeroOut(&kb)
-        // The unlock window (shown during a cold bootstrap) may have just set the scope/TTL —
-        // re-read them so the store honors the user's actual pick, not the pre-unlock default.
+        // The unlock window (shown during the fetch) may have just set the scope/TTL — re-read
+        // them so the store honors the user's actual pick, not the pre-unlock default.
         let storeScope = effectiveScope()
         if storeScope != "once" && !askPwEachTime() {
             let owner = storeScope == "app" ? resolveOwningApp(peer) : 0
@@ -103,4 +101,25 @@ func chipKeyBytes(entry: KeyEntry, scope: String, peer: pid_t) -> Data? {
         }
         return Data(bytes)
     }
+}
+
+// Chip-wrap miss: a Touch-ID unwrap of the existing blob. Paranoid mode first drops the blob so
+// the unwrap re-bootstraps through the password window.
+func chipFetch(entry: KeyEntry, peer: pid_t) -> Data? {
+    if askPwEachTime() { try? FileManager.default.removeItem(atPath: "\(blobDir)/ssh-\(entry.name).blob") }
+    return unwrapViaTouchID(name: "ssh-\(entry.name)", peer: peer)
+}
+
+// Password-mode miss (Mac without a Secure Enclave): the unlock window asks the master password
+// AND the scope (once / this app / until lock / timer), then the key is read from the kdbx. The
+// master password is dropped right after — only the key itself stays warm, for the chosen scope.
+func passwordFetch(entry: KeyEntry, peer: pid_t) -> Data? {
+    guard let choice = runUnlockWindow(peer: peer) else { return nil }
+    applyChoice(choice)
+    guard let raw = extractSSHFromKdbx(masterPw: choice.pw, keyName: entry.name) else {
+        dlog("password mode: could not read key '\(entry.name)' from the vault"); return nil
+    }
+    guard entry.keyType == "ssh-rsa" else { return raw }
+    var r = raw; defer { zeroOut(&r) }
+    return convertOpenSSHRSAToPKCS1(r)
 }

@@ -15,9 +15,8 @@ GORILLA_ENV_GROUP="ENV"
 # otp-gorilla reads from "$GORILLA_OTP_GROUP/<service>".
 GORILLA_OTP_GROUP="2FA"
 
-# SSH mode — set by install.sh during SSH setup, which only runs on Touch ID
-# machines. Leave this commented on password-mode machines (no Secure Enclave):
-# there's no SSH agent there, so the value would be misleading.
+# SSH mode — Touch ID Macs only, set by install.sh. Leave it commented on Macs without
+# Touch ID: their SSH agent unlocks keys with the master password, not the chip.
 #   chip-wrap : keep your existing SSH key; master pw once per boot extracts
 #               it, chip-wraps into /tmp, Touch ID per sign.
 #   se-born   : chip-generated key, never leaves the chip, per-sign Touch ID.
@@ -54,12 +53,12 @@ GORILLA_OTP_GROUP="2FA"
 # to keep blobs across a lock — fewer re-prompts, lower security (logout/reboot/idle still wipe).
 #GORILLA_WIPE_ON_SCREEN_LOCK="1"
 
-# SSH unlock scope (chip mode) — how long the SSH agent keeps a key warm so a burst of signs
-# (fab deploy, git fetch, Xcode) costs ONE Touch ID instead of dozens. The unlock window picks
+# SSH unlock scope (all Macs) — how long the SSH agent keeps a key warm so a burst of signs
+# (fab deploy, git fetch, Xcode) costs ONE unlock instead of dozens. The unlock window picks
 # this per cold-unlock; this is the fallback when a terminal tool warmed the vault first.
-#   once    : Touch ID on every signature (most secure, original behavior)
-#   app     : one tap per owning app — stays warm until that app / terminal window quits
-#   session : one tap until vault close (screen lock / logout / sleep / reboot)  [default]
+#   once    : unlock on every signature (most secure)
+#   app     : one unlock per owning app — stays warm until that app / terminal window quits
+#   session : one unlock until vault close (screen lock / logout / sleep / reboot)  [default]
 #GORILLA_SSH_UNLOCK_SCOPE="session"
 
 # Paranoid SSH override (Touch ID Macs only; default off). When on, re-unlocking a cold/expired

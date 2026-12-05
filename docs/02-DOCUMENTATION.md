@@ -24,7 +24,7 @@ You type your KeePass master password once per session either way.
 | `ssh-gorilla.sh` | `ssh` wrapper with hostname shortcuts; points SSH at our agent. |
 | `touchid-gorilla` | Secure Enclave primitive: wrap/unwrap, SE-born SSH keys, local TOTP, secure prompt. **Chip mode only** (not installed without an SE). |
 | `s3c-ssh-agent` | SSH signing agent (LaunchAgent): `chip-wrap` / `se-born` / `password` modes + KeePassXC GUI push + the scope-gated warm-key cache. |
-| `s3c-unlock-window` | The native unlock panel the agent opens on a cold unlock: master password, how long to stay unlocked, and which app is asking. **Chip mode only.** |
+| `s3c-unlock-window` | The native unlock panel the agent opens on a cold unlock: master password, how long to stay unlocked, and which app is asking. Touch ID Macs use it for every cold unlock; Macs without Touch ID use it for apps and terminal tabs. |
 | `s3c-session-agent` | Per-tab master-password holder for password mode (type it once per terminal). |
 
 All live in `/usr/local/bin/`, root-owned, mode `0755`.
@@ -172,6 +172,7 @@ notification.
 Store it as attachment `config` on entry `SSH/ssh-config` and it follows you between Macs.
 `s3c-gorilla ssh-config edit` changes the vault copy; `install` writes it to disk with a
 timestamped backup. (Per-project container configs are separate — see `SSH/<project>-ssh-config`.)
+First-time setup, step by step: [Setup Guide → SSH config](01-SETUP_GUIDE.md#4-ssh-config).
 
 **Which user SSH connects as** comes from this file, not from us — the wrapper does not rewrite
 usernames. SSH keeps the **first** value it finds, so order matters:
@@ -182,7 +183,7 @@ Host github.com          # specific blocks FIRST
 
 Host *                   # catch-all LAST
     User root
-    IdentityAgent ~/.s3c-gorilla/agent.sock
+    IdentityAgent SSH_AUTH_SOCK      # each Mac points this at its own agent
 ```
 
 Put `Host *` at the top with a `User` in it and it wins over everything below — silently
@@ -195,8 +196,7 @@ sessions.
 
 ### ssh-gorilla.sh (wrapper)
 ```
-ssh <host>                         # normal ssh; our agent handles auth
-ssh bare-hostname                  # prepends root@ when no user is given
+ssh <host>                         # normal ssh; our agent handles auth, your config picks the user
 ```
 
 ### touchid-gorilla (chip-mode primitive)
@@ -259,7 +259,7 @@ won't overwrite it).
 ├── agent.cdhash                       (pinned agent fingerprint — tamper check)
 └── install-source                     (path the installer was run from)
 
-~/Library/LaunchAgents/com.slav-it.s3c-ssh-agent.plist   (chip mode — starts the agent at login)
+~/Library/LaunchAgents/com.slav-it.s3c-ssh-agent.plist   (starts the agent at login, every Mac)
 
 ~/.config/s3c-gorilla/config           (your local overrides)
 

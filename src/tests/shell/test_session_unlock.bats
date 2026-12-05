@@ -47,12 +47,12 @@ EOF
 }
 
 @test "sha256(tty) vector matches the agent's socketPath contract (HR #5)" {
-    # The agent keys its socket on SHA256(tty); ssh-gorilla.sh must compute the SAME hash
+    # The agent keys its socket on the first 32 hex of SHA256(tty); ssh-gorilla.sh must compute the SAME hash
     # or ssh can't find the agent. Pin the cross-language vector here (Swift side asserted
     # by test_agent_e2e.bats, which checks the socket lands at this exact path).
-    run bash -c "printf '%s' '/dev/ttys003' | shasum -a 256 | cut -d' ' -f1"
+    run bash -c "printf '%s' '/dev/ttys003' | shasum -a 256 | cut -c1-32"
     [ "$status" -eq 0 ]
-    [ "$output" = "e5d96d283faaf77c73806e19389eeee274841377d60815eb511bb35b79f03bc5" ]
+    [ "$output" = "e5d96d283faaf77c73806e19389eeee2" ]
 }
 
 @test "env-gorilla --clear <proj> does not invoke touchid in password mode (B11)" {

@@ -37,6 +37,46 @@ if $TOUCHID_DETECTED; then
  fi
 fi
 
+# build_ssh_agent <identity> — compile + sign + install s3c-ssh-agent (the always-on agent that
+# serves SSH to apps and shells) and pin its cdhash. Empty identity → ad-hoc. Both Mac types:
+# chip mode unlocks with Touch ID, password mode with the unlock window.
+build_ssh_agent() {
+ local ident="$1" AGENT_BIN="$BUILD_DIR/s3c-ssh-agent" AGENT_SRCS="" _s AGENT_CDHASH
+ info "Compiling s3c-ssh-agent..."
+ # Source list from swift-targets.sh (the one place that knows the file split), so the installer
+ # can't fall behind build-swift.sh when this file is split.
+ for _s in $(swift_sources s3c-ssh-agent); do AGENT_SRCS="$AGENT_SRCS $SRC_DIR/$_s"; done
+ swiftc $AGENT_SRCS -o "$AGENT_BIN" $(swift_frameworks s3c-ssh-agent) \
+ || { error "s3c-ssh-agent failed to compile — apps can't use SSH"; return 1; }
+ if [[ -n "$ident" ]]; then
+ if sign_binary "$AGENT_BIN" "$ident"; then
+ success "Signed s3c-ssh-agent with: $ident"
+ else
+ warn "codesign s3c-ssh-agent failed — falling back to ad-hoc"
+ sign_binary "$AGENT_BIN"
+ fi
+ else
+ sign_binary "$AGENT_BIN"
+ fi
+ sudo install -m 0555 -o root -g wheel "$AGENT_BIN" "$BIN_DIR/s3c-ssh-agent"
+ sudo xattr -cr "$BIN_DIR/s3c-ssh-agent"
+ success "s3c-ssh-agent → $BIN_DIR/s3c-ssh-agent"
+
+ # #43 L3: pin the agent's cdhash so the running agent can detect a swapped binary. Computed by
+ # the agent itself (--cdhash) → the pin format always matches its own self-check. Written here,
+ # BEFORE the LaunchAgent is bootstrapped in step 10, and overwritten every install so it rotates
+ # in lockstep with the freshly-signed binary. Empty output (platform won't surface cdhashes) →
+ # no pin written → agent runs unverified (never a brick).
+ AGENT_CDHASH="$("$BIN_DIR/s3c-ssh-agent" --cdhash 2>/dev/null)"
+ if [[ -n "$AGENT_CDHASH" ]]; then
+ printf '%s\n' "$AGENT_CDHASH" | sudo tee "$SHARE_DIR/agent.cdhash" >/dev/null
+ sudo chown root:wheel "$SHARE_DIR/agent.cdhash"; sudo chmod 0644 "$SHARE_DIR/agent.cdhash"
+ success "Pinned agent cdhash → $SHARE_DIR/agent.cdhash"
+ else
+ warn "Could not read agent cdhash — integrity pin not written (agent runs unverified)"
+ fi
+}
+
 if $HAS_TOUCHID; then
 
  FRESH_INSTALL=true
@@ -114,49 +154,16 @@ if $HAS_TOUCHID; then
  sudo xattr -cr "$BIN_DIR/touchid-gorilla"
  success "touchid-gorilla → $BIN_DIR/touchid-gorilla"
 
- # -----------------------------------------------------------------------
- # Compile + sign + install s3c-ssh-agent alongside touchid-gorilla.
- # Same signing identity; no entitlements needed (agent only talks to SE,
- # no keychain-access-groups required).
- # -----------------------------------------------------------------------
- info "Compiling s3c-ssh-agent..."
- AGENT_BIN="$BUILD_DIR/s3c-ssh-agent"
- # Source list from swift-targets.sh (the one place that knows the file split), so the installer
- # can't fall behind build-swift.sh when this file is split.
- AGENT_SRCS=""; for _s in $(swift_sources s3c-ssh-agent); do AGENT_SRCS="$AGENT_SRCS $SRC_DIR/$_s"; done
- swiftc $AGENT_SRCS -o "$AGENT_BIN" $(swift_frameworks s3c-ssh-agent)
- if [[ -n "$SIGN_IDENTITY" ]]; then
- if sign_binary "$AGENT_BIN" "$SIGN_IDENTITY"; then
- success "Signed s3c-ssh-agent with: $SIGN_IDENTITY"
- else
- warn "codesign s3c-ssh-agent failed — falling back to ad-hoc"
- sign_binary "$AGENT_BIN"
- fi
- else
- sign_binary "$AGENT_BIN"
- fi
- sudo install -m 0555 -o root -g wheel "$AGENT_BIN" "$BIN_DIR/s3c-ssh-agent"
- sudo xattr -cr "$BIN_DIR/s3c-ssh-agent"
- success "s3c-ssh-agent → $BIN_DIR/s3c-ssh-agent"
-
- # #43 L3: pin the agent's cdhash so the running agent can detect a swapped binary. Computed by
- # the agent itself (--cdhash) → the pin format always matches its own self-check. Written here,
- # BEFORE the LaunchAgent is bootstrapped in step 10, and overwritten every install so it rotates
- # in lockstep with the freshly-signed binary. Empty output (platform won't surface cdhashes) →
- # no pin written → agent runs unverified (never a brick).
- AGENT_CDHASH="$("$BIN_DIR/s3c-ssh-agent" --cdhash 2>/dev/null)"
- if [[ -n "$AGENT_CDHASH" ]]; then
- printf '%s\n' "$AGENT_CDHASH" | sudo tee "$SHARE_DIR/agent.cdhash" >/dev/null
- sudo chown root:wheel "$SHARE_DIR/agent.cdhash"; sudo chmod 0644 "$SHARE_DIR/agent.cdhash"
- success "Pinned agent cdhash → $SHARE_DIR/agent.cdhash"
- else
- warn "Could not read agent cdhash — integrity pin not written (agent runs unverified)"
- fi
+ build_ssh_agent "$SIGN_IDENTITY"
 else
  if ! $TOUCHID_DETECTED; then
  info "No Touch ID detected (desktop Mac without Touch ID keyboard)"
  fi
  item "Tools will prompt for master password"
+ # Apps (SourceTree, Xcode…) never open a terminal tab, so they need the always-on agent too —
+ # in password mode it asks through the unlock window instead of Touch ID.
+ if command -v swiftc &>/dev/null; then build_ssh_agent "" || true
+ else warn "swiftc not found — apps like SourceTree can't use SSH (terminal ssh still works)"; fi
 fi
 
 # ----------------------------------------------------------

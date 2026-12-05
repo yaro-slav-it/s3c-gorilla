@@ -30,7 +30,7 @@ Shows all your 2FA/TOTP codes in a large overlay. Touch ID → codes displayed.
 export PATH="$HOME/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 PW=$(~/bin/touchid-gorilla 2>/dev/null)
 if [[ -z "$PW" ]]; then echo "Touch ID failed"; exit 0; fi
-DB="$HOME/Library/Mobile Documents/com~apple~CloudDocs/gorilla_tunnel.dat.kdbx"
+DB="$HOME/Library/Mobile Documents/com~apple~CloudDocs/KeePassDB.kdbx"
 entries=$(printf '%s' "$PW" | keepassxc-cli ls "$DB" "2FA/" -q 2>/dev/null)
 output=""
 while IFS= read -r entry; do

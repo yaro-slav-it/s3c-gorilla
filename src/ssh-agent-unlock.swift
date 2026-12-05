@@ -239,7 +239,7 @@ func applyChoice(_ c: UnlockChoice) {
 func extractSSHFromKdbx(masterPw: String, keyName: String) -> Data? {
     // Reads $HOME/.config/s3c-gorilla/config for GORILLA_DB. Falls back to default.
     let configPath = "\(homeDir)/.config/s3c-gorilla/config"
-    var dbPath = "\(homeDir)/Library/Mobile Documents/com~apple~CloudDocs/gorilla_tunnel.dat.kdbx"
+    var dbPath = "\(homeDir)/Library/Mobile Documents/com~apple~CloudDocs/KeePassDB.kdbx"
     if let cfg = try? String(contentsOfFile: configPath, encoding: .utf8) {
         for line in cfg.split(separator: "\n") {
             let t = line.trimmingCharacters(in: .whitespaces)

@@ -13,11 +13,10 @@
     <key>RunAtLoad</key>
     <true/>
 
+    <!-- Always relaunch: screen lock / sleep wipe the keys by exiting cleanly (exit 0), and the
+         agent must come straight back so the next SSH use shows the unlock window again. -->
     <key>KeepAlive</key>
-    <dict>
-        <key>SuccessfulExit</key>
-        <false/>
-    </dict>
+    <true/>
 
     <key>ProcessType</key>
     <string>Interactive</string>

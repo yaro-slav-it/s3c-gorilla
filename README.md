@@ -1,4 +1,4 @@
-![Version](https://img.shields.io/badge/version-0.14-green.svg)
+![Version](https://img.shields.io/badge/version-0.18-green.svg)
 ![macOS](https://img.shields.io/badge/macOS-12%2B-black?logo=apple&logoColor=white)
 ![KeePassXC](https://img.shields.io/badge/KeePassXC-2.7%2B-69A626?logo=keepassxc&logoColor=white)
 ![Swift](https://img.shields.io/badge/Swift-5.9%2B-FA7343?logo=swift&logoColor=white)
@@ -27,7 +27,7 @@ Where did the secrets go??? Not on your disk for sure ;)
 ## Install
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/RussianRoulette84/s3c-gorilla/master/install.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/yaro-slav-it/s3c-gorilla/master/install.sh)
 ```
 
 ### Requirements
@@ -137,7 +137,8 @@ Both are tied to your current fingerprints and die on logout.
   key only at the moment you `ssh somehost`. On a chip Mac the first
   connection opens the unlock window, where you pick how long the key
   stays ready — so a whole deploy costs one fingerprint, not one per
-  signature. On a no-chip Mac the key is unlocked once per session.
+  signature. On a no-chip Mac apps get the same window (master password
+  instead of a fingerprint); terminal tabs unlock once per tab.
 - **Per-project `.env` injection at runtime.** `env-gorilla proj
   -- npm run dev` pulls the `.env` out of kdbx straight into the
   child process's memory. Never writes to disk. Never exports to
@@ -326,17 +327,20 @@ Host github.com          # specific FIRST
 
 Host *                   # catch-all LAST
     User root
-    IdentityAgent ~/.s3c-gorilla/agent.sock
+    IdentityAgent SSH_AUTH_SOCK      # each Mac points this at its own agent
 ```
 
 A `Host *` block placed at the top with a `User` in it wins over everything below
 it. Verify what SSH decided with `ssh -G <host> | grep '^user '`.
 
+**First time?** Step-by-step with a full example and a fix-it table:
+[Setup Guide → SSH config](docs/01-SETUP_GUIDE.md#4-ssh-config).
+
 
 ---
 
 
-## One fingerprint per deploy — SSH unlock scopes (chip mode)
+## One unlock per deploy — SSH unlock scopes
 
 SSH used to ask for your fingerprint on **every single signature**. One `fab deploy`, `git fetch`,
 or an Xcode/SourceTree sync fires dozens of them — so you got asked dozens of times.
@@ -364,11 +368,14 @@ Prefer the old behaviour permanently? Set `GORILLA_SSH_UNLOCK_SCOPE="once"` in y
 always demand the master password instead of the fingerprint shortcut, set
 `GORILLA_SSH_ASK_PW_EACH_TIME="1"`.
 
-On Macs **without** Touch ID you get the same window, minus the two choices that only exist
-because of the chip ("this app" and "ask pw each time"). Your answer sets how long the per-tab
-helper holds the password: **Just once** (it lets go ~30 seconds after the work stops — SSH
-needs a live connection, so it can't be truly zero), **Until lock**, or a **timer**. Tune the
-"just once" window with `GORILLA_UNLOCK_ONCE_TTL`.
+On Macs **without** Touch ID the same window asks for the master password instead of a
+fingerprint:
+
+- **Apps** (SourceTree, Xcode…) get every choice except "Ask pw". Pick **This app** and
+  SourceTree asks once, then stays quiet until it quits or the vault closes.
+- **Terminal tabs** get "Just once", "Until lock" and a timer; your answer sets how long that
+  tab remembers the password. "Just once" lets go ~30 seconds after the work stops (SSH needs a
+  live connection, so it can't be truly zero); tune it with `GORILLA_UNLOCK_ONCE_TTL`.
 
 ## KeePassXC GUI push (optional, chip mode)
 
@@ -398,12 +405,12 @@ Running `Claude Code`, `OpenCode` LLMs on your local machine is an even crazier 
 You risk *data loss*, give away your *private data*, you have *zero sandbox* and your *explosion radius* is huge.
 
 That's why I created: 
-- ![LLM Docker](https://github.com/RussianRoulette84/llm-docker)
+- ![LLM Docker](https://github.com/yaro-slav-it/llm-docker)
 
 BUT sometimes you are forced to run AI locally to get the latest features that only `Claude.app` can do. Or run a small tasks with OpenCode or VSCodium's Claude Code.
 
 So we are still not 100% AI free locally. That's why I created: 
-- ![LLM Snitch](https://github.com/RussianRoulette84/llm-snitch)
+- ![LLM Snitch](https://github.com/yaro-slav-it/llm-snitch)
 
 Check it out ;)
 

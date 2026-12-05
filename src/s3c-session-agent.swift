@@ -79,8 +79,10 @@ func ttlSeconds() -> Double {
 // ssh-gorilla.sh finds our socket. Pinned vector: "/dev/ttys003" →
 // e5d96d283faaf77c73806e19389eeee274841377d60815eb511bb35b79f03bc5
 // (asserted in test_session_unlock.bats + test_agent_e2e.bats). Change neither side alone.
+// First 32 hex chars of SHA256(tty): the full 64 pushed "<hash>.ssh.sock" past macOS's 104-byte
+// socket-path limit, so the ssh socket was silently created truncated and ssh never found it.
 func socketPath(forTTY tty: String) -> String {
-    let hash = SHA256.hash(data: Data(tty.utf8)).map { String(format: "%02x", $0) }.joined()
+    let hash = SHA256.hash(data: Data(tty.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
     return "\(sessionDir)/\(hash).sock"
 }
 
@@ -176,6 +178,7 @@ func serve(tty: String, ppid: pid_t, ttlOverride: Double = 0) -> Never {
     // from the kdbx via the held master password and signs (Ed25519 / ECDSA-P256).
     gSshSocketPath = String(gSocketPath.dropLast(5)) + ".ssh.sock"   // <hash>.sock → <hash>.ssh.sock
     sshKeyBytes = { name in
+        ensureVaultFresh()                               // a replaced key in the vault drops the cache
         if let c = sshKeyCacheGet(name) { return c }   // skip the per-sign Argon2 kdbx open (HR #11)
         guard let d = runKeepassxc(["attachment-export", dbPath(), "SSH/\(name)", name, "--stdout", "-q"]),
               !d.isEmpty else { return nil }
@@ -248,6 +251,11 @@ func handleClient(_ cfd: Int32) {
         for i in 0..<pw.count { pw[i] = 0 }
     case UInt8(ascii: "Q"):                        // wipe + quit
         serverCleanupAndExit()
+    case UInt8(ascii: "F"):                        // flush cached secrets, keep the password
+        flushCaches()
+        dlog("caches flushed on request")
+        let ok = Array("OK".utf8)
+        ok.withUnsafeBytes { _ = write(cfd, $0.baseAddress, ok.count) }
     case UInt8(ascii: "E"):                        // extract-env <group/project>
         if let d = extractEnv(arg) { _ = d.withUnsafeBytes { write(cfd, $0.baseAddress, d.count) } }
     case UInt8(ascii: "O"):                        // extract-otp <group/service>
@@ -272,7 +280,7 @@ struct SessionAgentMain {
 static func main() {
 let args = CommandLine.arguments
 guard args.count >= 2 else {
-    fputs("usage: s3c-session-agent start|get|stop|extract-env|extract-otp|list <tty> [arg]\n", stderr); exit(2)
+    fputs("usage: s3c-session-agent start|get|stop|flush|extract-env|extract-otp|list <tty> [arg]\n", stderr); exit(2)
 }
 let cmd = args[1]
 
@@ -309,6 +317,10 @@ case "extract-env", "extract-otp":
         exit(0)
     }
     exit(1)
+
+case "flush":   // drop this tty's cached secrets; exit 1 if no session is running
+    guard args.count >= 3 else { exit(2) }
+    exit((clientSend(tty: args[2], "F")?.isEmpty ?? true) ? 1 : 0)
 
 case "stop":
     guard args.count >= 3 else { exit(2) }

@@ -1,3 +1,31 @@
+# v0.19 (2026-12-05)
+
+## Secrets
+- [NEW] Vault edits are picked up automatically.
+- [BUG] `env-gorilla --clear` did nothing on Macs without Touch ID.
+- [BUG] SSH never found its key on Macs without Touch ID.
+- [BUG] Temporary secret copies landed in the Trash.
+
+## Setup & Install
+- [BUG] Installer could overwrite the vault's SSH key without asking.
+- [NEW] Installer checks your SSH config; new SSH config guide.
+- [BUG] Installer asked about a passphrase for a key already in the vault.
+- [NEW] Installer fixes SSH key file permissions itself.
+
+## SSH
+- [NEW] SourceTree and other apps can use SSH on Macs without Touch ID — same unlock window as the terminal.
+- [BUG] The SSH agent didn't restart after a screen lock or sleep.
+
+# v0.18 (2026-09-09)
+
+Release housekeeping: the vault now has a plain, honest name, and the installer stops crying wolf over SSH config files.
+
+## Setup & Install
+- [BUG] **The installer claimed two of your SSH entries were "corrupt keys" when nothing was wrong.** The SSH group also holds your `~/.ssh/config` (and per-project configs), and the key check was treating those config files as if they were keys and failing them. It now recognises config entries and skips them quietly.
+
+## Behind the scenes
+- [CHANGE] The default vault file is now called `KeePassDB.kdbx` everywhere, instead of the old disguised `gorilla_tunnel.dat.kdbx` name. If you set your own vault path in the config this changes nothing for you.
+
 # v0.17 (2026-07-22)
 
 Macs without Touch ID get the unlock window too.

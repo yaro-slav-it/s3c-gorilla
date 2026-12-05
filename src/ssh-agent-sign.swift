@@ -12,20 +12,12 @@ func sign(entry: KeyEntry, data: Data, flags: UInt32, peer: pid_t) -> Data? {
     if entry.mode == "se-born" {
         return signSEBorn(name: entry.name, data: data)
     }
-    if entry.mode == "password" {
-        // No Secure Enclave: extract the key from the kdbx with the master password
-        // (cached for the session), then sign with the same routines as chip-wrap.
-        guard var keyBytes = passwordModeKeyBytes(entry: entry) else { return nil }
-        defer { zeroOut(&keyBytes) }   // zeros our copy; the TTL cache is separate
-        switch entry.keyType {
-        case "ssh-ed25519":          return signEd25519(openSSHBlob: keyBytes, data: data)
-        case "ecdsa-sha2-nistp256":  return signECDSAP256(openSSHBlob: keyBytes, data: data)
-        case "ssh-rsa":              return signRSA(pkcs1DER: keyBytes, data: data, flags: flags)
-        default:                     return nil
-        }
-    }
-    // chip-wrap: warm-key cache (scope-gated) unwraps at most once per scope window, then reuses.
-    guard var keyBytes = chipKeyBytes(entry: entry, scope: effectiveScope(), peer: peer) else { return nil }
+    // Warm-key cache (scope-gated): unlock at most once per scope window, then reuse.
+    // chip-wrap → Touch ID unwrap; password (no Secure Enclave) → unlock window + kdbx read.
+    let fetch: () -> Data? = entry.mode == "password"
+        ? { passwordFetch(entry: entry, peer: peer) }
+        : { chipFetch(entry: entry, peer: peer) }
+    guard var keyBytes = warmKeyBytes(entry: entry, scope: effectiveScope(), peer: peer, fetch: fetch) else { return nil }
     defer { zeroOut(&keyBytes) }   // zeros this working copy; the cache holds its own separate copy
 
     switch entry.keyType {

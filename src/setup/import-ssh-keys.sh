@@ -5,6 +5,17 @@
 # _import_ssh_keys <json_mode>: find ~/.ssh/id_* → pick → back up ~/.ssh → import each into
 # the kdbx → write keys.json with the given mode → optionally delete the plaintext.
 # Returns 1 only on a wrong-passphrase abort. Uses SCRIPT_DIR/DB_PATH/PUB_DIR/KEYS_JSON.
+# _vault_key_pub <pw> <name> — "type base64" public half of the vault's SSH/<name> key, or
+# empty when the entry doesn't exist. Staged in a 0600 temp file (ssh-keygen refuses a pipe).
+_vault_key_pub() {
+ local tmp out
+ tmp="$(mktemp)"; chmod 600 "$tmp"
+ echo "$1" | keepassxc-cli attachment-export "$DB_PATH" "SSH/$2" "$2" --stdout -q 2>/dev/null > "$tmp"
+ [[ -s "$tmp" ]] && out=$(ssh-keygen -y -P '' -f "$tmp" 2>/dev/null | awk '{print $1" "$2}')
+ rm -f "$tmp"   # scratch copy of a PRIVATE key — delete for good, never to the Trash
+ printf '%s' "$out"
+}
+
 _import_ssh_keys() {
  local json_mode="$1"
  info "Importing existing SSH keys into kdbx (mode: $json_mode)."
@@ -78,6 +89,27 @@ _import_ssh_keys() {
  local -a UPGRADED_PUBS=()
  for key in "${SELECTED[@]}"; do
  name=$(basename "$key")
+ local _mode _err _disk_pub _vault_pub
+ # Never silently replace a key already in the vault: same key → skip, different → ask.
+ # Runs BEFORE the RSA + passphrase prompts and compares via the .pub file, so a key restored from
+ # the pre-import backup (still passphrase-protected) is recognised without any prompt.
+ _vault_pub=$(_vault_key_pub "$GORILLA_PW" "$name")
+ if [[ -n "$_vault_pub" ]]; then
+ _disk_pub=$(awk '{print $1" "$2}' "${key}.pub" 2>/dev/null)
+ if [[ "$_vault_pub" == "$_disk_pub" ]]; then
+ info "'$name' is already in the vault (same key) — kept as is."
+ printf '%s\n' "$_vault_pub" > "$PUB_DIR/$name.pub"   # the agent lists keys from this file
+ entries_for_json+="  {\"name\": \"$name\", \"mode\": \"$json_mode\", \"keyType\": \"$(awk '{print $1}' <<< "$_vault_pub")\"},"
+ continue
+ fi
+ warn "The vault already holds a DIFFERENT key as SSH/$name."
+ if ! confirm "Replace the vault key with ~/.ssh/$name?" n; then
+ info "Kept the vault's SSH/$name."
+ printf '%s\n' "$_vault_pub" > "$PUB_DIR/$name.pub"
+ entries_for_json+="  {\"name\": \"$name\", \"mode\": \"$json_mode\", \"keyType\": \"$(awk '{print $1}' <<< "$_vault_pub")\"},"
+ continue
+ fi
+ fi
  # RSA keep-or-upgrade (#RSA). The agent signs RSA fine now, but Ed25519 is smaller +
  # faster, so offer a one-shot in-place upgrade. Upgrade = generate a fresh Ed25519 and
  # import THAT instead; you then ssh-copy-id its pubkey (printed at the end) to each server.
@@ -98,8 +130,20 @@ _import_ssh_keys() {
  fi
  fi
  entry="SSH/$name"
- # Strip passphrase if any
- if ! ssh-keygen -y -P '' -f "$key" &>/dev/null; then
+ # ssh-keygen refuses a key others can read ("bad permissions") — that used to be misreported
+ # as a passphrase. ssh needs 0600 anyway, so tighten it and say so.
+ _mode=$(stat -f '%Lp' "$key" 2>/dev/null)
+ if [[ -n "$_mode" && "$_mode" != 600 && "$_mode" != 400 ]]; then
+ chmod 600 "$key"
+ info "'$name' was readable by others ($_mode) — set to 600 (ssh refuses it otherwise)."
+ fi
+ # Strip passphrase only when ssh-keygen actually says it's a passphrase; any other load
+ # failure (corrupt / not a key) is reported as-is and the key is skipped.
+ if ! _err=$(ssh-keygen -y -P '' -f "$key" 2>&1 >/dev/null); then
+ if [[ "$_err" != *passphrase* ]]; then
+ error "Can't read '$name': ${_err:-unknown error} — skipped"
+ continue
+ fi
  warn "Key '$name' has a passphrase — strip it now (kdbx is the new guard)?"
  if confirm "Strip?" y; then
  # >/dev/null hides ssh-keygen's "Your identification has been saved" chatter; the
@@ -163,6 +207,12 @@ _verify_vault_ssh_keys() {
  fi
  local tmp
  for n in "${names[@]}"; do
+ # SSH/ also holds ssh_config attachments (env-gorilla injects them per project).
+ # They are not keys — skip instead of reporting a bogus failure.
+ if [[ "$n" == *ssh-config || "$n" == config ]]; then
+ item "vault SSH/$n → ssh_config entry (not a key), skipped"
+ continue
+ fi
  # ssh-keygen -y refuses a world-readable stdin, so stage the key in a 0600 temp file.
  tmp="$(mktemp)"; chmod 600 "$tmp"
  echo "$pw" | keepassxc-cli attachment-export "$DB_PATH" "SSH/$n" "$n" --stdout -q 2>/dev/null > "$tmp"
@@ -173,7 +223,7 @@ _verify_vault_ssh_keys() {
  else
  error "vault SSH/$n is NOT a usable private key (empty / public-only / corrupt) — ssh will fail."
  fi
- trash "$tmp" 2>/dev/null || rm -f "$tmp"
+ rm -f "$tmp"   # scratch copy of a PRIVATE key — delete for good, never to the Trash
  done
  unset pw
  if (( ok == 0 )); then

@@ -27,8 +27,8 @@ teardown() {
 
 @test "socket lands at the SHA256(tty) contract path; get returns the pw; stop clears it" {
     printf 'MASTERPW' | "$AGENT" start /dev/ttys003 0
-    # SHA256("/dev/ttys003") — the exact hash the agent and ssh-gorilla.sh both compute.
-    sock="$HOME/.s3c-gorilla/session/e5d96d283faaf77c73806e19389eeee274841377d60815eb511bb35b79f03bc5.sock"
+    # First 32 hex of SHA256("/dev/ttys003") — the exact name the agent and ssh-gorilla.sh both compute.
+    sock="$HOME/.s3c-gorilla/session/e5d96d283faaf77c73806e19389eeee2.sock"
     for _ in $(seq 1 15); do [[ -S "$sock" ]] && break; sleep 0.2; done
     [ -S "$sock" ]
     run "$AGENT" get /dev/ttys003

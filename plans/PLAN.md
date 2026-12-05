@@ -1789,7 +1789,7 @@ main `install.sh` ≤ 200 lines.
 mv install.sh install.sh.bak          # keep old monolith as rollback reference
 # new lean install.sh will live at src/install.sh (NOT repo root) —
 # matches the URL path used by the curl-bash one-liner:
-#   bash <(curl -fsSL https://raw.githubusercontent.com/RussianRoulette84/s3c-gorilla/master/src/install.sh)
+#   bash <(curl -fsSL https://raw.githubusercontent.com/yaro-slav-it/s3c-gorilla/master/src/install.sh)
 ```
 
 ### Step 0.b — lean `src/install.sh` (≤200 lines)
@@ -1881,7 +1881,7 @@ purpose, inputs (global vars it expects), and outputs (vars it sets).
 The primary install UX is a one-liner:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/RussianRoulette84/s3c-gorilla/master/src/install.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/yaro-slav-it/s3c-gorilla/master/src/install.sh)
 ```
 
 That fetches ONLY `src/install.sh` — the rest of the repo
@@ -1916,7 +1916,7 @@ if [[ -z "$SCRIPT_DIR" ]] \
         }
     else
         git clone --depth 1 \
-            https://github.com/RussianRoulette84/s3c-gorilla.git \
+            https://github.com/yaro-slav-it/s3c-gorilla.git \
             "$CANONICAL" || exit 1
     fi
     exec bash "$CANONICAL/src/install.sh" "$@"

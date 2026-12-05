@@ -23,12 +23,12 @@ _gorilla_lazy_init() {
     [[ -r "$GORILLA_BANNERS" ]] && source "$GORILLA_BANNERS"
 }
 
-# Per-tty ssh socket path — must match the agent's sha256(tty) keying (HR #5 contract;
-# vector "/dev/ttys003" → e5d96d28…f03bc5, pinned in test_session_unlock.bats).
+# Per-tty ssh socket path — must match the agent's keying: first 32 hex of sha256(tty)
+# (HR #5 contract; vector "/dev/ttys003" → e5d96d28…9eeee2, pinned in test_session_unlock.bats).
 _gorilla_ssh_sock() {
     local t h
     t=$(tty 2>/dev/null || echo no-tty)
-    h=$(printf '%s' "$t" | shasum -a 256 2>/dev/null | cut -d' ' -f1)
+    h=$(printf '%s' "$t" | shasum -a 256 2>/dev/null | cut -c1-32)
     printf '%s/.s3c-gorilla/session/%s.ssh.sock' "$HOME" "$h"
 }
 

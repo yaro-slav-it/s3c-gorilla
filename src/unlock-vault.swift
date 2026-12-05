@@ -41,7 +41,7 @@ extension UnlockController {
     }
     func dbPath() -> String {
         let home = NSHomeDirectory()
-        var db = "\(home)/Library/Mobile Documents/com~apple~CloudDocs/gorilla_tunnel.dat.kdbx"
+        var db = "\(home)/Library/Mobile Documents/com~apple~CloudDocs/KeePassDB.kdbx"
         if let text = try? String(contentsOfFile: "\(home)/.config/s3c-gorilla/config", encoding: .utf8) {
             for line in text.split(separator: "\n") {
                 let t = line.trimmingCharacters(in: .whitespaces)
