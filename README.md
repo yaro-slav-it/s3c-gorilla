@@ -1,4 +1,4 @@
-![Version](https://img.shields.io/badge/version-0.18-green.svg)
+![Version](https://img.shields.io/badge/version-0.19-green.svg)
 ![macOS](https://img.shields.io/badge/macOS-12%2B-black?logo=apple&logoColor=white)
 ![KeePassXC](https://img.shields.io/badge/KeePassXC-2.7%2B-69A626?logo=keepassxc&logoColor=white)
 ![Swift](https://img.shields.io/badge/Swift-5.9%2B-FA7343?logo=swift&logoColor=white)
@@ -10,8 +10,6 @@
 ---
 
 # s3c-gorilla
-
-[![Demo](docs/screenshots.thumnail.png)](https://example.com/videos/s3c-gorilla-demo.mp4)
 
 A `macOS only toolkit` built for developers and security freaks who don't like their secrets sitting on their disk.
 
@@ -405,12 +403,12 @@ Running `Claude Code`, `OpenCode` LLMs on your local machine is an even crazier 
 You risk *data loss*, give away your *private data*, you have *zero sandbox* and your *explosion radius* is huge.
 
 That's why I created: 
-- ![LLM Docker](https://github.com/yaro-slav-it/llm-docker)
+- [LLM Docker](https://github.com/yaro-slav-it/llm-docker)
 
 BUT sometimes you are forced to run AI locally to get the latest features that only `Claude.app` can do. Or run a small tasks with OpenCode or VSCodium's Claude Code.
 
 So we are still not 100% AI free locally. That's why I created: 
-- ![LLM Snitch](https://github.com/yaro-slav-it/llm-snitch)
+- [LLM Snitch](https://github.com/yaro-slav-it/llm-snitch)
 
 Check it out ;)
 
